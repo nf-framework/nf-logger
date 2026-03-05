@@ -1,0 +1,19 @@
+{
+  "name": "@nfjs/logger",
+  "version": "1.0.0",
+  "description": "Logger abstractions for nfjs",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "author": {
+    "name": "Azat Yamalov",
+    "email": "yamalov.azat@live.com"
+  },
+  "dependencies": {
+    "@nfjs/core": "^1.0.0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./nf-module.js": "./nf-module.js"
+  }
+}
