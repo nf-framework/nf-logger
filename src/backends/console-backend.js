@@ -64,27 +64,19 @@ class ConsoleBackend {
     }
 
     createEvent({ level, loggerName, bindings, message, meta }) {
+        const fields = meta instanceof Error ? { err: meta } : meta;
         const event = {
-            [this.timeKey]: Date.now(),
-            [this.levelKey]: level,
-            [this.loggerKey]: loggerName
+            ...this.base,
+            ...(bindings && typeof bindings === 'object' && !Array.isArray(bindings) ? bindings : {}),
+            ...(fields && typeof fields === 'object' && !Array.isArray(fields) ? fields : {})
         };
 
-        Object.assign(event, this.base);
-        if (bindings && typeof bindings === 'object' && !Array.isArray(bindings)) {
-            Object.assign(event, bindings);
-        }
-
-        if (typeof message === 'string' && message.length > 0) {
-            event[this.messageKey] = message;
-        } else if (message !== undefined && message !== null) {
+        delete event[this.messageKey];
+        event[this.timeKey] = Date.now();
+        event[this.levelKey] = level;
+        event[this.loggerKey] = loggerName;
+        if (message !== undefined && message !== null) {
             event[this.messageKey] = String(message);
-        }
-
-        if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
-            Object.assign(event, meta);
-        } else if (meta instanceof Error) {
-            event.err = meta;
         }
 
         return toLogSafeObject(event, {

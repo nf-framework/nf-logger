@@ -69,12 +69,29 @@ function normalizeArgs(metaOrMessage, message) {
     };
 }
 
+function bindBackendLogger(manager, createLogger) {
+    let revision = manager.backendRevision;
+    let logger = createLogger();
+    return () => {
+        if (revision !== manager.backendRevision) {
+            const currentRevision = manager.backendRevision;
+            logger = createLogger();
+            revision = currentRevision;
+        }
+        return logger;
+    };
+}
+
 class LoggerAdapter {
-    constructor({ name, backendLogger, manager, beforeWrite = null }) {
+    constructor({ name, resolveBackendLogger, manager, beforeWrite = null }) {
         this.name = name;
-        this.backendLogger = backendLogger;
+        this.resolveBackendLogger = resolveBackendLogger;
         this.manager = manager;
         this.beforeWrite = typeof beforeWrite === 'function' ? beforeWrite : null;
+    }
+
+    get backendLogger() {
+        return this.resolveBackendLogger();
     }
 
     withBeforeWrite(beforeWrite) {
@@ -84,7 +101,7 @@ class LoggerAdapter {
         if (!this.beforeWrite) {
             return new LoggerAdapter({
                 name: this.name,
-                backendLogger: this.backendLogger,
+                resolveBackendLogger: this.resolveBackendLogger,
                 manager: this.manager,
                 beforeWrite
             });
@@ -101,20 +118,21 @@ class LoggerAdapter {
 
         return new LoggerAdapter({
             name: this.name,
-            backendLogger: this.backendLogger,
+            resolveBackendLogger: this.resolveBackendLogger,
             manager: this.manager,
             beforeWrite: chained
         });
     }
 
     child(bindings = {}) {
-        const childBackend = this.backendLogger?.child
-            ? this.backendLogger.child(bindings)
-            : this.backendLogger;
+        const resolveBackendLogger = bindBackendLogger(this.manager, () => {
+            const parentLogger = this.backendLogger;
+            return parentLogger?.child ? parentLogger.child(bindings) : parentLogger;
+        });
 
         return new LoggerAdapter({
             name: this.name,
-            backendLogger: childBackend,
+            resolveBackendLogger,
             manager: this.manager,
             beforeWrite: this.beforeWrite
         });
@@ -226,6 +244,7 @@ class Loggers {
         this.config = config || {};
         this.policy = new LoggerPolicy(this.config);
         this.backend = backend || new ConsoleBackend({ config: this.config });
+        this.backendRevision = 0;
         this.instances = new Map();
         this.interceptors = [];
         this.interceptorId = 1;
@@ -234,7 +253,8 @@ class Loggers {
 
     setBackend(backend) {
         this.backend = backend || new ConsoleBackend({ config: this.config });
-        this.instances.clear();
+        this.backendRevision += 1;
+        this.internalLogger = null;
     }
 
     get(name = 'default', options = {}) {
@@ -245,10 +265,9 @@ class Loggers {
         if (this.instances.has(loggerName)) {
             logger = this.instances.get(loggerName);
         } else {
-            const backendLogger = this.backend.createLogger(loggerName);
             logger = new LoggerAdapter({
                 name: loggerName,
-                backendLogger,
+                resolveBackendLogger: bindBackendLogger(this, () => this.backend.createLogger(loggerName)),
                 manager: this
             });
             this.instances.set(loggerName, logger);
@@ -300,11 +319,10 @@ class Loggers {
         };
 
         for (const interceptor of this.interceptors) {
-            if (!this._isInterceptorMatched(interceptor, context)) {
-                continue;
-            }
-
             try {
+                if (!this._isInterceptorMatched(interceptor, context)) {
+                    continue;
+                }
                 const result = interceptor.beforeWrite(context);
                 const next = applyBeforeWriteResult(context, result);
                 if (!next) {

@@ -6,48 +6,8 @@ function isDate(value) {
     return value instanceof Date;
 }
 
-function isError(value) {
-    return value instanceof Error;
-}
-
 function isBuffer(value) {
     return typeof Buffer !== 'undefined' && Buffer.isBuffer(value);
-}
-
-function serializeError(error, state, pathSegments, depth) {
-    const result = {
-        name: error.name,
-        message: error.message
-    };
-
-    if (state.includeStack && typeof error.stack === 'string') {
-        result.stack = error.stack;
-    }
-
-    if (error.code !== undefined) {
-        result.code = error.code;
-    }
-
-    if (error.cause !== undefined) {
-        result.cause = serializeValue(error.cause, state, [...pathSegments, 'cause'], depth + 1);
-    }
-
-    const keys = Object.keys(error);
-    for (const key of keys) {
-        if (key === 'name' || key === 'message' || key === 'stack' || key === 'cause') {
-            continue;
-        }
-        const nextPath = [...pathSegments, key];
-        if (state.redactor.shouldRedact(nextPath, key)) {
-            if (!state.redactor.remove) {
-                result[key] = state.redactor.censor;
-            }
-            continue;
-        }
-        result[key] = serializeValue(error[key], state, nextPath, depth + 1);
-    }
-
-    return result;
 }
 
 function serializeArray(values, state, pathSegments, depth) {
@@ -82,9 +42,17 @@ function serializeObject(objectValue, state, pathSegments, depth) {
 
     state.seen.add(objectValue);
     const result = {};
-    const keys = Object.keys(objectValue);
+    const isError = objectValue instanceof Error;
+    const ownKeys = Object.keys(objectValue);
+    const keys = isError
+        ? new Set(['name', 'message', 'stack', 'code', 'cause', ...ownKeys])
+        : ownKeys;
 
     for (const key of keys) {
+        const errorStack = isError && key === 'stack';
+        if (isError && (!(key in objectValue) || (errorStack && !state.includeStack))) {
+            continue;
+        }
         const nextPath = [...pathSegments, key];
         if (state.redactor.shouldRedact(nextPath, key)) {
             if (!state.redactor.remove) {
@@ -93,7 +61,11 @@ function serializeObject(objectValue, state, pathSegments, depth) {
             continue;
         }
 
-        const serializedValue = serializeValue(objectValue[key], state, nextPath, depth + 1);
+        const value = objectValue[key];
+        if (errorStack && typeof value !== 'string') {
+            continue;
+        }
+        const serializedValue = serializeValue(value, state, nextPath, depth + 1);
         if (serializedValue !== undefined) {
             result[key] = serializedValue;
         }
@@ -129,10 +101,6 @@ function serializeValue(value, state, pathSegments, depth) {
             type: 'Buffer',
             length: value.length
         };
-    }
-
-    if (isError(value)) {
-        return serializeError(value, state, pathSegments, depth);
     }
 
     if (Array.isArray(value)) {

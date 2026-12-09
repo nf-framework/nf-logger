@@ -39,9 +39,10 @@ class LoggerPolicy {
             .entries(rulesSource)
             .map(([scope, rule]) => ({
                 scope,
-                ...normalizeRule(rule, this.defaultRule)
+                enabled: rule?.enabled,
+                level: rule?.level
             }))
-            .sort((a, b) => b.scope.length - a.scope.length);
+            .sort((a, b) => a.scope.length - b.scope.length);
 
         this.resolvedCache = new Map();
     }
@@ -53,10 +54,12 @@ class LoggerPolicy {
         if (this.resolvedCache.has(name)) {
             return this.resolvedCache.get(name);
         }
-        const matched = this.rules.find((rule) => name === rule.scope || name.startsWith(`${rule.scope}.`));
-        const resolved = matched
-            ? { enabled: matched.enabled, level: matched.level }
-            : { ...this.defaultRule };
+        let resolved = { ...this.defaultRule };
+        for (const rule of this.rules) {
+            if (name === rule.scope || name.startsWith(`${rule.scope}.`)) {
+                resolved = normalizeRule(rule, resolved);
+            }
+        }
         this.resolvedCache.set(name, resolved);
         return resolved;
     }
