@@ -145,7 +145,8 @@ class ConsoleBackend {
                 }
             }
 
-            const line = state.queue[0];
+            const line = state.queue.shift();
+
             if (!stream.write(line)) {
                 state.draining = true;
                 stream.once('drain', () => {
@@ -154,8 +155,6 @@ class ConsoleBackend {
                 });
                 return;
             }
-
-            state.queue.shift();
         }
     }
 }
